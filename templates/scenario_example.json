@@ -1,0 +1,30 @@
+{
+ "scenarios": [
+  {
+   "name": "bund_to_alphabet",
+   "description": "Replace the German government bond DE0001 by an Alphabet 3.7% 2028 bond of the same market value",
+   "changes": [
+    {"op": "remove_rows", "table": "assets", "where": {"asset_id": "DE0001"}},
+    {"op": "add_rows", "table": "assets", "rows": [
+      {"asset_id": "XS-ALPHABET-28", "name": "Alphabet 3.7% 2028", "issuer": "Alphabet Inc", "issuer_group": "Alphabet",
+       "asset_class": "corp_bond", "currency": "EUR", "market_value_eur": 10000000, "nominal_eur": 9800000,
+       "coupon_rate": 0.037, "coupon_frequency": 1, "maturity_date": "2028-11-15", "rating": "AA+", "source": "what-if"}]}
+   ]
+  },
+  {
+   "name": "net_premium_plus_10pct",
+   "description": "Net premium volumes +10% in every segment (growth)",
+   "changes": [
+    {"op": "scale", "table": "prem_res_volumes", "where": {"view": "net"},
+     "columns": ["premium_next12_eur", "fp_future_eur"], "factor": 1.10}
+   ]
+  },
+  {
+   "name": "symmetric_adjustment_plus_5",
+   "description": "Equity symmetric adjustment at +5%",
+   "changes": [
+    {"op": "set_scalar", "key": "equity_symmetric_adjustment", "value": 0.05, "source": "what-if"}
+   ]
+  }
+ ]
+}

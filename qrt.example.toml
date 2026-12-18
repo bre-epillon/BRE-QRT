@@ -1,0 +1,3 @@
+# Copy to qrt.toml (git-ignored) and set your data folder. Never inside the repository.
+# The QRT_DATA environment variable wins over this file.
+data_dir = "~/qrt-data"

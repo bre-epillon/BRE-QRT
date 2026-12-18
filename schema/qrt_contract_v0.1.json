@@ -1,0 +1,1386 @@
+{
+  "contract": "bre-qrt",
+  "version": "0.1",
+  "description": "Solvency II standard-formula SCR module by module, gross and net of retro, reconciled to the second floor. See CONTRACT.md.",
+  "period_json": {
+    "period": "period name, e.g. 2026Q4",
+    "as_at": "reporting date, YYYY-MM-DD",
+    "entity": "legal entity",
+    "reporting_currency": "EUR",
+    "rfr_basis": "no_va | with_va: which EIOPA curve rfr.csv holds",
+    "params": "regulatory parameter set (qrt/params/<id>.json), default sf_2015_35",
+    "modules": "{mkt, def, life, health, nl}: true = in scope; false = declared not applicable (0)",
+    "prepared_by": "who prepared inputs/",
+    "prepared_on": "when",
+    "notes": "free text"
+  },
+  "input_tables": [
+    {
+      "name": "scalars",
+      "file": "inputs/scalars.csv",
+      "key": [
+        "key"
+      ],
+      "provided_by": "Finance, EIOPA",
+      "used_by": [
+        "mkt",
+        "op",
+        "lac_dt",
+        "own_funds"
+      ],
+      "description": "single figures: EIOPA symmetric adjustment, operational-risk volumes, LAC DT, own funds, control totals",
+      "columns": [
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "description": "one of SCALARS"
+        },
+        {
+          "name": "value",
+          "type": "number",
+          "required": true,
+          "description": "the number (decimal for rates: 0.25 = 25%)"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "assets",
+      "file": "inputs/assets.csv",
+      "key": [
+        "asset_id"
+      ],
+      "provided_by": "Finance",
+      "used_by": [
+        "mkt",
+        "def"
+      ],
+      "description": "investment list after look-through, one row per line (S.06.02 basis)",
+      "columns": [
+        {
+          "name": "asset_id",
+          "type": "string",
+          "required": true,
+          "description": "unique line id (ISIN, or ISIN + custodian when held twice)"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "description": "description"
+        },
+        {
+          "name": "isin",
+          "type": "string",
+          "required": false,
+          "description": "ISIN"
+        },
+        {
+          "name": "issuer",
+          "type": "string",
+          "required": false,
+          "description": "issuer / counterparty name"
+        },
+        {
+          "name": "issuer_group",
+          "type": "string",
+          "required": false,
+          "description": "single name for concentration (ultimate parent); empty = issuer"
+        },
+        {
+          "name": "asset_class",
+          "type": "string",
+          "required": true,
+          "description": "drives the market shocks",
+          "allowed": [
+            "gov_bond",
+            "corp_bond",
+            "covered_bond",
+            "loan",
+            "equity_type1",
+            "equity_type2",
+            "equity_strategic_type1",
+            "equity_strategic_type2",
+            "equity_qinfra",
+            "equity_qinfra_corp",
+            "property",
+            "cash_equivalent",
+            "cash_at_bank",
+            "other"
+          ]
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "ISO currency of the asset"
+        },
+        {
+          "name": "market_value_eur",
+          "type": "number",
+          "required": true,
+          "description": "Solvency II value incl. accrued interest, EUR"
+        },
+        {
+          "name": "nominal_eur",
+          "type": "number",
+          "required": false,
+          "description": "par amount in EUR (to project a bond's cash flows)"
+        },
+        {
+          "name": "coupon_rate",
+          "type": "number",
+          "required": false,
+          "description": "annual coupon, decimal (0.035 = 3.5%)"
+        },
+        {
+          "name": "coupon_frequency",
+          "type": "integer",
+          "required": false,
+          "description": "coupons per year (1, 2, 4, 12); empty = 1"
+        },
+        {
+          "name": "maturity_date",
+          "type": "date",
+          "required": false,
+          "description": "maturity (bonds)"
+        },
+        {
+          "name": "modified_duration",
+          "type": "number",
+          "required": false,
+          "description": "modified duration in years; empty = computed from cash flows"
+        },
+        {
+          "name": "rating",
+          "type": "string",
+          "required": false,
+          "description": "ECAI rating(s); several separated by ';' (second best is used)"
+        },
+        {
+          "name": "cqs",
+          "type": "integer",
+          "required": false,
+          "description": "credit quality step 0-6; empty = from rating; both empty = unrated"
+        },
+        {
+          "name": "eea_government",
+          "type": "boolean",
+          "required": false,
+          "description": "central government / central bank of an EEA state, ECB, MDB or international organisation exempt under DR Art 180(2)"
+        },
+        {
+          "name": "domestic_currency",
+          "type": "boolean",
+          "required": false,
+          "description": "government bond denominated and funded in the issuer's domestic currency; empty = true"
+        },
+        {
+          "name": "spread_exempt",
+          "type": "boolean",
+          "required": false,
+          "description": "override the spread exemption (empty = rule of the contract)"
+        },
+        {
+          "name": "conc_exempt",
+          "type": "boolean",
+          "required": false,
+          "description": "override the concentration exemption (empty = rule of the contract)"
+        },
+        {
+          "name": "in_conc_base",
+          "type": "boolean",
+          "required": false,
+          "description": "counts in Assets_xl for concentration; empty = true"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "asset_cashflows",
+      "file": "inputs/asset_cashflows.csv",
+      "key": [
+        "asset_id",
+        "t_years"
+      ],
+      "provided_by": "Finance",
+      "used_by": [
+        "mkt"
+      ],
+      "description": "optional: cash flows of interest-sensitive assets; without them a bond's flows are projected from its terms",
+      "columns": [
+        {
+          "name": "asset_id",
+          "type": "string",
+          "required": true,
+          "description": "assets.asset_id"
+        },
+        {
+          "name": "t_years",
+          "type": "number",
+          "required": true,
+          "description": "time from the reporting date, years"
+        },
+        {
+          "name": "amount_eur",
+          "type": "number",
+          "required": true,
+          "description": "coupon + redemption, EUR"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "rfr",
+      "file": "inputs/rfr.csv",
+      "key": [
+        "currency",
+        "maturity"
+      ],
+      "provided_by": "EIOPA",
+      "used_by": [
+        "mkt"
+      ],
+      "description": "EIOPA risk-free term structures at the reporting date (with or without VA as period.json says)",
+      "columns": [
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "ISO currency"
+        },
+        {
+          "name": "maturity",
+          "type": "integer",
+          "required": true,
+          "description": "years, 1 to 150"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "required": true,
+          "description": "basic risk-free spot rate, annual compounding, decimal"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "liability_cashflows",
+      "file": "inputs/liability_cashflows.csv",
+      "key": [
+        "currency",
+        "t_years",
+        "lob"
+      ],
+      "provided_by": "Actuarial (TP tool)",
+      "used_by": [
+        "mkt"
+      ],
+      "description": "undiscounted best-estimate cash flows by currency, from the TP tool",
+      "columns": [
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "ISO currency"
+        },
+        {
+          "name": "t_years",
+          "type": "number",
+          "required": true,
+          "description": "time from the reporting date, years (mid-period convention as in the TP tool)"
+        },
+        {
+          "name": "lob",
+          "type": "string",
+          "required": false,
+          "description": "line of business / segment (information)"
+        },
+        {
+          "name": "bel_gross_eur",
+          "type": "number",
+          "required": true,
+          "description": "best-estimate cash flow, gross of retro, EUR, positive = outflow"
+        },
+        {
+          "name": "recoverables_eur",
+          "type": "number",
+          "required": true,
+          "description": "retro recoverable cash flow, EUR, positive = inflow"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "currency_exposure",
+      "file": "inputs/currency_exposure.csv",
+      "key": [
+        "currency"
+      ],
+      "provided_by": "Finance",
+      "used_by": [
+        "mkt"
+      ],
+      "description": "Solvency II balance sheet by currency",
+      "columns": [
+        {
+          "name": "currency",
+          "type": "string",
+          "required": true,
+          "description": "ISO currency"
+        },
+        {
+          "name": "assets_eur",
+          "type": "number",
+          "required": true,
+          "description": "Solvency II assets in that currency, EUR"
+        },
+        {
+          "name": "liabilities_eur",
+          "type": "number",
+          "required": true,
+          "description": "Solvency II liabilities in that currency (TP net of recoverables + other), EUR"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "counterparties",
+      "file": "inputs/counterparties.csv",
+      "key": [
+        "counterparty_id"
+      ],
+      "provided_by": "Finance, Retro",
+      "used_by": [
+        "def"
+      ],
+      "description": "type 1 exposures: retrocessionaires, banks, derivatives",
+      "columns": [
+        {
+          "name": "counterparty_id",
+          "type": "string",
+          "required": true,
+          "description": "unique id (LEI when known)"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "description": "name"
+        },
+        {
+          "name": "group",
+          "type": "string",
+          "required": false,
+          "description": "single name (group) the exposure is aggregated under; empty = counterparty_id"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": true,
+          "description": "LGD rule",
+          "allowed": [
+            "reinsurer",
+            "reinsurer_collateralised",
+            "bank",
+            "derivative",
+            "other"
+          ]
+        },
+        {
+          "name": "rating",
+          "type": "string",
+          "required": false,
+          "description": "ECAI rating(s), ';' separated"
+        },
+        {
+          "name": "cqs",
+          "type": "integer",
+          "required": false,
+          "description": "credit quality step; empty = from rating"
+        },
+        {
+          "name": "pd_override",
+          "type": "number",
+          "required": false,
+          "description": "probability of default when set by rule outside the CQS table"
+        },
+        {
+          "name": "solvency_ratio",
+          "type": "number",
+          "required": false,
+          "description": "unrated Solvency II (re)insurer: its SII ratio (1.75 = 175%)"
+        },
+        {
+          "name": "exposure_eur",
+          "type": "number",
+          "required": false,
+          "description": "bank: cash at bank; derivative / other: value of the exposure"
+        },
+        {
+          "name": "recoverables_eur",
+          "type": "number",
+          "required": false,
+          "description": "reinsurer: best-estimate recoverables (+ receivables from it)"
+        },
+        {
+          "name": "rm_eur",
+          "type": "number",
+          "required": false,
+          "description": "risk-mitigating effect of its contract; empty = allocated by recoverables"
+        },
+        {
+          "name": "collateral_eur",
+          "type": "number",
+          "required": false,
+          "description": "collateral held, risk-adjusted value"
+        },
+        {
+          "name": "collateral_factor",
+          "type": "number",
+          "required": false,
+          "description": "F: 1 when the collateral meets DR Art 214, else as the contract says; empty = 1"
+        },
+        {
+          "name": "lei",
+          "type": "string",
+          "required": false,
+          "description": "LEI"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "receivables",
+      "file": "inputs/receivables.csv",
+      "key": [
+        "receivable_id"
+      ],
+      "provided_by": "Finance (credit control)",
+      "used_by": [
+        "def"
+      ],
+      "description": "type 2 exposures: receivables (aging report)",
+      "columns": [
+        {
+          "name": "receivable_id",
+          "type": "string",
+          "required": true,
+          "description": "unique id (policy / account / bucket)"
+        },
+        {
+          "name": "debtor",
+          "type": "string",
+          "required": false,
+          "description": "broker, cedant, ..."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": true,
+          "description": "type of debtor",
+          "allowed": [
+            "intermediary",
+            "cedant",
+            "policyholder",
+            "other"
+          ]
+        },
+        {
+          "name": "amount_eur",
+          "type": "number",
+          "required": true,
+          "description": "amount due, EUR"
+        },
+        {
+          "name": "overdue_3m",
+          "type": "boolean",
+          "required": true,
+          "description": "due for more than 3 months"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "prem_res_volumes",
+      "file": "inputs/prem_res_volumes.csv",
+      "key": [
+        "segment",
+        "view"
+      ],
+      "provided_by": "Actuarial (TP tool), Finance",
+      "used_by": [
+        "nl",
+        "health"
+      ],
+      "description": "volume measures by segment (non-life and NSLT health premium & reserve risk)",
+      "columns": [
+        {
+          "name": "segment",
+          "type": "string",
+          "required": true,
+          "description": "Solvency II segment",
+          "allowed": [
+            "nl01",
+            "nl02",
+            "nl03",
+            "nl04",
+            "nl05",
+            "nl06",
+            "nl07",
+            "nl08",
+            "nl09",
+            "nl10",
+            "nl11",
+            "nl12",
+            "h01",
+            "h02",
+            "h03",
+            "h04"
+          ]
+        },
+        {
+          "name": "view",
+          "type": "string",
+          "required": true,
+          "description": "gross (before retro) or net (after retro)",
+          "allowed": [
+            "gross",
+            "net"
+          ]
+        },
+        {
+          "name": "premium_next12_eur",
+          "type": "number",
+          "required": true,
+          "description": "P: premiums to be earned in the next 12 months"
+        },
+        {
+          "name": "premium_last12_eur",
+          "type": "number",
+          "required": true,
+          "description": "P_last: premiums earned in the last 12 months"
+        },
+        {
+          "name": "fp_existing_eur",
+          "type": "number",
+          "required": true,
+          "description": "FP_existing: premiums to be earned after 12 months, existing contracts"
+        },
+        {
+          "name": "fp_future_eur",
+          "type": "number",
+          "required": true,
+          "description": "FP_future: premiums to be earned, contracts in the next 12 months"
+        },
+        {
+          "name": "reserves_eur",
+          "type": "number",
+          "required": true,
+          "description": "best estimate of claims outstanding, in the view"
+        },
+        {
+          "name": "geo_div",
+          "type": "number",
+          "required": false,
+          "description": "geographical diversification factor DIV (0-1]; empty = 1"
+        },
+        {
+          "name": "np_factor",
+          "type": "number",
+          "required": false,
+          "description": "adjustment for non-proportional retro on sigma_prem; empty = 1"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "uw_scenarios",
+      "file": "inputs/uw_scenarios.csv",
+      "key": [
+        "module",
+        "submodule",
+        "view"
+      ],
+      "provided_by": "Actuarial (TP tool)",
+      "used_by": [
+        "nl",
+        "life",
+        "health"
+      ],
+      "description": "scenario results computed by the TP tool: lapse, life, SLT health, health cat",
+      "columns": [
+        {
+          "name": "module",
+          "type": "string",
+          "required": true,
+          "description": "module",
+          "allowed": [
+            "nl",
+            "life",
+            "health_slt",
+            "health_nslt",
+            "health_cat"
+          ]
+        },
+        {
+          "name": "submodule",
+          "type": "string",
+          "required": true,
+          "description": "scenario: see SCENARIO_SUBMODULES"
+        },
+        {
+          "name": "view",
+          "type": "string",
+          "required": true,
+          "description": "gross / net",
+          "allowed": [
+            "gross",
+            "net"
+          ]
+        },
+        {
+          "name": "loss_eur",
+          "type": "number",
+          "required": true,
+          "description": "fall in basic own funds under the scenario, EUR (negative = gain)"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "nl_cat",
+      "file": "inputs/nl_cat.csv",
+      "key": [
+        "group",
+        "peril",
+        "view"
+      ],
+      "provided_by": "Actuarial / cat modelling, UW",
+      "used_by": [
+        "nl"
+      ],
+      "description": "non-life catastrophe by peril",
+      "columns": [
+        {
+          "name": "group",
+          "type": "string",
+          "required": true,
+          "description": "cat sub-module",
+          "allowed": [
+            "natcat",
+            "np_property",
+            "manmade",
+            "other"
+          ]
+        },
+        {
+          "name": "peril",
+          "type": "string",
+          "required": true,
+          "description": "peril / scenario: see CAT_PERILS"
+        },
+        {
+          "name": "view",
+          "type": "string",
+          "required": true,
+          "description": "gross / net",
+          "allowed": [
+            "gross",
+            "net"
+          ]
+        },
+        {
+          "name": "loss_eur",
+          "type": "number",
+          "required": true,
+          "description": "capital requirement of the peril after its regional aggregation, EUR"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    },
+    {
+      "name": "second_floor",
+      "file": "inputs/second_floor.csv",
+      "key": [
+        "node",
+        "view"
+      ],
+      "provided_by": "Second floor",
+      "used_by": [
+        "reconcile"
+      ],
+      "description": "the second floor's official results, node by node: the reference truth",
+      "columns": [
+        {
+          "name": "node",
+          "type": "string",
+          "required": true,
+          "description": "result node code (qrt contract nodes)"
+        },
+        {
+          "name": "view",
+          "type": "string",
+          "required": true,
+          "description": "gross / net",
+          "allowed": [
+            "gross",
+            "net"
+          ]
+        },
+        {
+          "name": "value_eur",
+          "type": "number",
+          "required": true,
+          "description": "the second floor's figure"
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false,
+          "description": "where the row comes from: raw file | sheet | cell range (or EIOPA publication)"
+        }
+      ]
+    }
+  ],
+  "scalars": {
+    "equity_symmetric_adjustment": {
+      "description": "EIOPA equity symmetric adjustment at the reporting date, decimal",
+      "used_by": "mkt.equity"
+    },
+    "intangible_assets_eur": {
+      "description": "intangible assets recognised in the SII balance sheet",
+      "used_by": "bscr.intangible"
+    },
+    "lac_tp_eur": {
+      "description": "adjustment for the loss-absorbing capacity of technical provisions (<= 0); empty = 0",
+      "used_by": "scr"
+    },
+    "lac_dt_eur": {
+      "description": "LAC DT as determined by Finance (<= 0); when set it is used as given",
+      "used_by": "scr.lac_dt"
+    },
+    "tax_rate": {
+      "description": "tax rate for the notional LAC DT when lac_dt_eur is empty",
+      "used_by": "scr.lac_dt"
+    },
+    "lac_dt_cap_eur": {
+      "description": "cap of the notional LAC DT: net DTL + recoverable DTA justified by Finance",
+      "used_by": "scr.lac_dt"
+    },
+    "capital_add_on_eur": {
+      "description": "capital add-on set by the supervisor; empty = 0",
+      "used_by": "scr"
+    },
+    "rm_reinsurance_eur": {
+      "description": "override of the total risk-mitigating effect of retro used in type 1",
+      "used_by": "def.type1"
+    },
+    "op_earn_life_eur": {
+      "description": "gross earned premiums, life (incl. SLT health), last 12 months",
+      "used_by": "op"
+    },
+    "op_earn_life_ul_eur": {
+      "description": "of which unit-linked",
+      "used_by": "op"
+    },
+    "op_pearn_life_eur": {
+      "description": "same, the 12 months before",
+      "used_by": "op"
+    },
+    "op_pearn_life_ul_eur": {
+      "description": "of which unit-linked, the 12 months before",
+      "used_by": "op"
+    },
+    "op_earn_nl_eur": {
+      "description": "gross earned premiums, non-life (incl. NSLT health), last 12 months",
+      "used_by": "op"
+    },
+    "op_pearn_nl_eur": {
+      "description": "same, the 12 months before",
+      "used_by": "op"
+    },
+    "op_tp_life_eur": {
+      "description": "gross TP without risk margin, life (incl. SLT health)",
+      "used_by": "op"
+    },
+    "op_tp_life_ul_eur": {
+      "description": "of which unit-linked",
+      "used_by": "op"
+    },
+    "op_tp_nl_eur": {
+      "description": "gross TP without risk margin, non-life (incl. NSLT health)",
+      "used_by": "op"
+    },
+    "op_exp_ul_eur": {
+      "description": "expenses on unit-linked business, last 12 months",
+      "used_by": "op"
+    },
+    "of_tier1_unrestricted_eur": {
+      "description": "basic own funds, tier 1 unrestricted",
+      "used_by": "own_funds"
+    },
+    "of_tier1_restricted_eur": {
+      "description": "tier 1 restricted (already within the 20% limit)",
+      "used_by": "own_funds"
+    },
+    "of_tier2_eur": {
+      "description": "tier 2",
+      "used_by": "own_funds"
+    },
+    "of_tier3_eur": {
+      "description": "tier 3",
+      "used_by": "own_funds"
+    },
+    "of_eligible_scr_eur": {
+      "description": "eligible own funds to meet the SCR as reported by Finance (S.23.01 R0540), control",
+      "used_by": "own_funds"
+    },
+    "check_total_investments_eur": {
+      "description": "control: investments + cash in the SII balance sheet",
+      "used_by": "check"
+    },
+    "check_bel_gross_eur": {
+      "description": "control: gross BEL (S.02), to compare with the discounted cash flows",
+      "used_by": "check"
+    },
+    "check_recoverables_eur": {
+      "description": "control: recoverables from retro (S.02)",
+      "used_by": "check"
+    }
+  },
+  "scenario_submodules": {
+    "nl": [
+      "lapse"
+    ],
+    "life": [
+      "mortality",
+      "longevity",
+      "disability",
+      "lapse_up",
+      "lapse_down",
+      "lapse_mass",
+      "expense",
+      "revision",
+      "cat"
+    ],
+    "health_slt": [
+      "mortality",
+      "longevity",
+      "disability",
+      "lapse_up",
+      "lapse_down",
+      "lapse_mass",
+      "expense",
+      "revision"
+    ],
+    "health_nslt": [
+      "lapse"
+    ],
+    "health_cat": [
+      "mass_accident",
+      "accident_concentration",
+      "pandemic"
+    ]
+  },
+  "cat_perils": {
+    "natcat": [
+      "windstorm",
+      "earthquake",
+      "flood",
+      "hail",
+      "subsidence"
+    ],
+    "np_property": [
+      "np_property"
+    ],
+    "manmade": [
+      "motor",
+      "marine",
+      "aviation",
+      "fire",
+      "liability",
+      "credit_suretyship"
+    ],
+    "other": [
+      "group1",
+      "group2",
+      "group3",
+      "group4",
+      "group5"
+    ]
+  },
+  "result_nodes": [
+    {
+      "node": "scr",
+      "label": "Solvency capital requirement"
+    },
+    {
+      "node": "bscr",
+      "label": "Basic SCR"
+    },
+    {
+      "node": "mkt",
+      "label": "Market risk"
+    },
+    {
+      "node": "mkt.interest",
+      "label": "Interest rate risk"
+    },
+    {
+      "node": "mkt.equity",
+      "label": "Equity risk"
+    },
+    {
+      "node": "mkt.property",
+      "label": "Property risk"
+    },
+    {
+      "node": "mkt.spread",
+      "label": "Spread risk"
+    },
+    {
+      "node": "mkt.currency",
+      "label": "Currency risk"
+    },
+    {
+      "node": "mkt.concentration",
+      "label": "Market risk concentrations"
+    },
+    {
+      "node": "def",
+      "label": "Counterparty default risk"
+    },
+    {
+      "node": "def.type1",
+      "label": "Type 1 exposures"
+    },
+    {
+      "node": "def.type2",
+      "label": "Type 2 exposures"
+    },
+    {
+      "node": "life",
+      "label": "Life underwriting risk"
+    },
+    {
+      "node": "life.mortality",
+      "label": "Mortality risk"
+    },
+    {
+      "node": "life.longevity",
+      "label": "Longevity risk"
+    },
+    {
+      "node": "life.disability",
+      "label": "Disability-morbidity risk"
+    },
+    {
+      "node": "life.lapse",
+      "label": "Lapse risk"
+    },
+    {
+      "node": "life.expense",
+      "label": "Life expense risk"
+    },
+    {
+      "node": "life.revision",
+      "label": "Revision risk"
+    },
+    {
+      "node": "life.cat",
+      "label": "Life catastrophe risk"
+    },
+    {
+      "node": "health",
+      "label": "Health underwriting risk"
+    },
+    {
+      "node": "health.slt",
+      "label": "SLT health"
+    },
+    {
+      "node": "health.slt.mortality",
+      "label": "Mortality risk"
+    },
+    {
+      "node": "health.slt.longevity",
+      "label": "Longevity risk"
+    },
+    {
+      "node": "health.slt.disability",
+      "label": "Disability-morbidity risk"
+    },
+    {
+      "node": "health.slt.lapse",
+      "label": "Lapse risk"
+    },
+    {
+      "node": "health.slt.expense",
+      "label": "Expense risk"
+    },
+    {
+      "node": "health.slt.revision",
+      "label": "Revision risk"
+    },
+    {
+      "node": "health.nslt",
+      "label": "NSLT health"
+    },
+    {
+      "node": "health.nslt.prem_res",
+      "label": "Premium and reserve risk"
+    },
+    {
+      "node": "health.nslt.lapse",
+      "label": "Lapse risk"
+    },
+    {
+      "node": "health.cat",
+      "label": "Health catastrophe risk"
+    },
+    {
+      "node": "health.cat.mass_accident",
+      "label": "Mass accident"
+    },
+    {
+      "node": "health.cat.accident_concentration",
+      "label": "Accident concentration"
+    },
+    {
+      "node": "health.cat.pandemic",
+      "label": "Pandemic"
+    },
+    {
+      "node": "nl",
+      "label": "Non-life underwriting risk"
+    },
+    {
+      "node": "nl.prem_res",
+      "label": "Premium and reserve risk"
+    },
+    {
+      "node": "nl.lapse",
+      "label": "Lapse risk"
+    },
+    {
+      "node": "nl.cat",
+      "label": "Catastrophe risk"
+    },
+    {
+      "node": "nl.cat.natcat",
+      "label": "Natural catastrophe"
+    },
+    {
+      "node": "nl.cat.np_property",
+      "label": "Non-proportional property reinsurance"
+    },
+    {
+      "node": "nl.cat.manmade",
+      "label": "Man-made catastrophe"
+    },
+    {
+      "node": "nl.cat.other",
+      "label": "Other non-life catastrophe"
+    },
+    {
+      "node": "bscr.intangible",
+      "label": "Intangible asset risk"
+    },
+    {
+      "node": "op",
+      "label": "Operational risk"
+    },
+    {
+      "node": "lac_tp",
+      "label": "Loss-absorbing capacity of technical provisions"
+    },
+    {
+      "node": "lac_dt",
+      "label": "Loss-absorbing capacity of deferred taxes"
+    },
+    {
+      "node": "add_on",
+      "label": "Capital add-on"
+    },
+    {
+      "node": "own_funds",
+      "label": "Eligible own funds to meet the SCR"
+    },
+    {
+      "node": "ratio",
+      "label": "Solvency ratio"
+    },
+    {
+      "node": "memo.uw",
+      "label": "Underwriting modules, diversified (life, health, non-life)"
+    },
+    {
+      "node": "memo.rm_reinsurance",
+      "label": "Risk-mitigating effect of retro (RM)"
+    },
+    {
+      "node": "nl.cat.natcat.windstorm",
+      "label": "Windstorm"
+    },
+    {
+      "node": "nl.cat.natcat.earthquake",
+      "label": "Earthquake"
+    },
+    {
+      "node": "nl.cat.natcat.flood",
+      "label": "Flood"
+    },
+    {
+      "node": "nl.cat.natcat.hail",
+      "label": "Hail"
+    },
+    {
+      "node": "nl.cat.natcat.subsidence",
+      "label": "Subsidence"
+    },
+    {
+      "node": "nl.cat.manmade.motor",
+      "label": "Motor"
+    },
+    {
+      "node": "nl.cat.manmade.marine",
+      "label": "Marine"
+    },
+    {
+      "node": "nl.cat.manmade.aviation",
+      "label": "Aviation"
+    },
+    {
+      "node": "nl.cat.manmade.fire",
+      "label": "Fire"
+    },
+    {
+      "node": "nl.cat.manmade.liability",
+      "label": "Liability"
+    },
+    {
+      "node": "nl.cat.manmade.credit_suretyship",
+      "label": "Credit suretyship"
+    },
+    {
+      "node": "nl.cat.other.group1",
+      "label": "Group1"
+    },
+    {
+      "node": "nl.cat.other.group2",
+      "label": "Group2"
+    },
+    {
+      "node": "nl.cat.other.group3",
+      "label": "Group3"
+    },
+    {
+      "node": "nl.cat.other.group4",
+      "label": "Group4"
+    },
+    {
+      "node": "nl.cat.other.group5",
+      "label": "Group5"
+    }
+  ],
+  "result_node_fields": [
+    "node",
+    "label",
+    "parent",
+    "level",
+    "gross",
+    "net",
+    "undiversified_gross",
+    "undiversified_net",
+    "diversification_gross",
+    "diversification_net",
+    "input_missing",
+    "note"
+  ],
+  "s2501_rows": [
+    {
+      "row": "R0010",
+      "label": "Market risk",
+      "node": "mkt"
+    },
+    {
+      "row": "R0020",
+      "label": "Counterparty default risk",
+      "node": "def"
+    },
+    {
+      "row": "R0030",
+      "label": "Life underwriting risk",
+      "node": "life"
+    },
+    {
+      "row": "R0040",
+      "label": "Health underwriting risk",
+      "node": "health"
+    },
+    {
+      "row": "R0050",
+      "label": "Non-life underwriting risk",
+      "node": "nl"
+    },
+    {
+      "row": "R0060",
+      "label": "Diversification",
+      "node": "diversification"
+    },
+    {
+      "row": "R0070",
+      "label": "Intangible asset risk",
+      "node": "bscr.intangible"
+    },
+    {
+      "row": "R0100",
+      "label": "Basic Solvency Capital Requirement",
+      "node": "bscr"
+    },
+    {
+      "row": "R0130",
+      "label": "Operational risk",
+      "node": "op"
+    },
+    {
+      "row": "R0140",
+      "label": "Loss-absorbing capacity of technical provisions",
+      "node": "lac_tp"
+    },
+    {
+      "row": "R0150",
+      "label": "Loss-absorbing capacity of deferred taxes",
+      "node": "lac_dt"
+    },
+    {
+      "row": "R0200",
+      "label": "SCR excluding capital add-on",
+      "node": "scr_excl_add_on"
+    },
+    {
+      "row": "R0210",
+      "label": "Capital add-on already set",
+      "node": "add_on"
+    },
+    {
+      "row": "R0220",
+      "label": "Solvency capital requirement",
+      "node": "scr"
+    }
+  ],
+  "reconciliation_status": [
+    "match",
+    "differs",
+    "only_ours",
+    "only_second_floor",
+    "unknown_node"
+  ],
+  "checks": {
+    "inputs": [
+      "I01_period_json",
+      "I02_required_columns",
+      "I03_unknown_columns",
+      "I04_values_parse",
+      "I05_required_values",
+      "I06_keys_unique",
+      "I07_allowed_values",
+      "I08_sources",
+      "I09_module_inputs",
+      "I10_rfr_coverage",
+      "I11_symmetric_adjustment",
+      "I12_cash_vs_banks",
+      "I13_control_totals"
+    ],
+    "results": [
+      "R01_params_verified",
+      "R02_params_period",
+      "R03_correlation_matrices",
+      "R04_submodules_with_input",
+      "R05_diversification",
+      "R06_interest_revaluation",
+      "R07_spread_duration",
+      "R08_bel_from_cashflows",
+      "R09_negative_volumes",
+      "R10_negative_receivables",
+      "R11_scr_identity",
+      "R12_own_funds_reported",
+      "R13_tier1_share"
+    ]
+  },
+  "run_folder": [
+    "manifest.json",
+    "results.json",
+    "results.csv",
+    "s2501.csv",
+    "reconciliation.csv",
+    "details/*.csv",
+    "results.xlsx",
+    "dashboard.html"
+  ],
+  "cli": {
+    "json_flag": "--json",
+    "exit_codes": {
+      "0": "done",
+      "2": "done with warnings or second-floor differences",
+      "1": "failed"
+    }
+  }
+}

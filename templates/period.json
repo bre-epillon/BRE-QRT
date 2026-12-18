@@ -1,0 +1,12 @@
+{
+ "period": "2026Q4",
+ "as_at": "2026-12-31",
+ "entity": "Barents Reinsurance SA",
+ "reporting_currency": "EUR",
+ "rfr_basis": "no_va",
+ "params": "sf_2015_35",
+ "modules": {"mkt": true, "def": true, "life": true, "health": true, "nl": true},
+ "prepared_by": "",
+ "prepared_on": "",
+ "notes": ""
+}
