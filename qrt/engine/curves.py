@@ -6,7 +6,20 @@ interpolated linearly in maturity; below the first maturity the first rate appli
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
+
 import numpy as np
+
+
+def round_half_up(x, decimals: int) -> np.ndarray:
+    """Round as Excel's ROUND does: on the 15-significant-digit decimal value, halves away from zero.
+
+    np.round works on the binary value, so 0.04545 * 1.7 = 0.077265 (stored as 0.07726499...) gives 0.07726 there and
+    0.07727 in Excel and in the second floor.
+    """
+    q = Decimal(1).scaleb(-decimals)
+    f = np.vectorize(lambda v: float(Decimal(f"{v:.15g}").quantize(q, rounding=ROUND_HALF_UP)), otypes=[float])
+    return f(np.asarray(x, dtype=float))
 
 
 class Curve:
@@ -25,6 +38,9 @@ class Curve:
             r = self.r + np.maximum(self.r * s, shock["up_min_absolute"])
         else:
             r = np.where(self.r > 0, self.r * (1.0 - s), self.r)
+        d = shock.get("round_shocked_rates")
+        if d is not None:
+            r = round_half_up(r, int(d))
         return Curve(self.m, r)
 
 

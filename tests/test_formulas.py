@@ -11,9 +11,9 @@ from qrt import inputs as I
 from qrt import params as P
 from qrt.engine.agg import aggregate
 from qrt.engine.compute import compute, operational, own_funds
-from qrt.engine.curves import Curve, pv, z_spread
+from qrt.engine.curves import Curve, pv, round_half_up, z_spread
 from qrt.engine.default import type1, type2
-from qrt.engine.market import _bands, concentration, currency, equity, spread, spread_class
+from qrt.engine.market import _bands, concentration, currency, equity, interest, spread, spread_class
 from qrt.engine.underwriting import cat, lapse_of, prem_res
 from qrt.ratings import cqs_from_ratings, cqs_of
 
@@ -89,7 +89,32 @@ class TestInterestShocks(unittest.TestCase):
     def test_interpolated_shock(self):
         c = Curve([50], [0.08]).shocked(PRM["interest"], "up")
         s = 0.26 + (0.20 - 0.26) * 30 / 70
-        self.assertAlmostEqual(float(c.r[0]), 0.08 * (1 + s))
+        self.assertAlmostEqual(float(c.r[0]), round(0.08 * (1 + s), 5))  # rounded to 5 decimals like EIOPA's curves
+
+    def test_rounding_as_excel(self):
+        # 0.04545 * 1.7 = 0.077265 is stored just below the half: Excel / the second floor give 0.07727
+        self.assertEqual(float(round_half_up(0.04545 * 1.7, 5)), 0.07727)
+        self.assertEqual(float(round_half_up(-0.0000250, 5)), -0.00003)
+        c = Curve([1], [0.04545]).shocked(PRM["interest"], "up")
+        self.assertEqual(float(c.r[0]), 0.07727)
+
+    def test_rfr_asset_valuation_and_net_liability_flows(self):
+        rfr = [{"currency": "EUR", "maturity": m, "rate": 0.03} for m in range(1, 11)]
+        assets = [{"asset_id": "B", "asset_class": "gov_bond", "currency": "EUR", "market_value_eur": 95.0, "cqs": 0}]
+        flows = [{"asset_id": "B", "t_years": 2.0, "amount_eur": 100.0}]
+        liab = [{"currency": "EUR", "t_years": 1.0, "bel_net_eur": 50.0}]
+        inp = I.from_tables(META | {"ir_asset_valuation": "rfr"}, {k: pd.DataFrame(v) for k, v in
+                            {"rfr": rfr, "assets": assets, "asset_cashflows": flows, "liability_cashflows": liab}.items()})
+        r = interest(inp, PRM)
+        d = r["detail"].set_index("item")
+        self.assertAlmostEqual(d.loc["B", "base"], 100 / 1.03 ** 2)
+        self.assertAlmostEqual(d.loc["B", "up"], 100 / 1.051 ** 2)       # 3% + 70% (2y)
+        self.assertAlmostEqual(d.loc["B", "down"], 100 / 1.0105 ** 2)    # 3% - 65%
+        self.assertAlmostEqual(d.loc["BEL net EUR", "base"], 50 / 1.03)
+        self.assertAlmostEqual(d.loc["BEL net EUR", "down"], 50 / 1.0075)
+        up = (100 / 1.03 ** 2 - 100 / 1.051 ** 2) - (50 / 1.03 - 50 / 1.051)
+        down = (50 / 1.0075 - 50 / 1.03) - (100 / 1.0105 ** 2 - 100 / 1.03 ** 2)
+        self.assertAlmostEqual(r["scr"], max(up, down, 0.0))
 
     def test_z_spread_prices_back(self):
         t, cf, r = np.array([1.0, 2.0, 3.0]), np.array([3.0, 3.0, 103.0]), np.array([0.02, 0.025, 0.03])
@@ -186,8 +211,15 @@ class TestDefault(unittest.TestCase):
             {"counterparty_id": "B", "group": "G", "kind": "bank", "cqs": 3, "exposure_eur": 50.0}])
         r = type1(inp, PRM, 0.0)
         names = r["names"].set_index("group")
-        self.assertAlmostEqual(names.loc["G", "lgd"], 0.5 * 70 + 50)
-        self.assertAlmostEqual(names.loc["G", "pd"], (0.0001 * 35 + 0.0024 * 50) / 85)
+        # DR Art 192(2): the collateral comes off after the 50% loss rate: 0.5 * 100 - 30 = 20
+        self.assertAlmostEqual(names.loc["G", "lgd"], 20 + 50)
+        self.assertAlmostEqual(names.loc["G", "pd"], (0.0001 * 20 + 0.0024 * 50) / 70)
+
+    def test_collateralised_reinsurer_collateral_inside_rate(self):
+        inp = inp_of(counterparties=[{"counterparty_id": "A", "kind": "reinsurer_collateralised", "cqs": 1,
+                                      "recoverables_eur": 100.0, "rm_eur": 10.0, "collateral_eur": 30.0}])
+        r = type1(inp, PRM, 0.0)
+        self.assertAlmostEqual(float(r["detail"]["lgd"].iloc[0]), 0.9 * (100 + 0.5 * 10 - 30))
 
     def test_type2(self):
         inp = inp_of(receivables=[
@@ -213,6 +245,27 @@ class TestUnderwriting(unittest.TestCase):
         vp, vr, sp, sr = 75.0, 100.0, 0.17, 0.20
         sigma = math.sqrt(sp * sp * vp * vp + sp * sr * vp * vr + sr * sr * vr * vr) / (vp + vr)
         self.assertAlmostEqual(r["scr"], 3 * sigma * (vp + vr))
+
+    def test_geo_div_from_regions(self):
+        vol = [{"segment": s, "view": "net", "premium_next12_eur": 100.0, "premium_last12_eur": 0.0, "fp_existing_eur": 0.0,
+                "fp_future_eur": 0.0, "reserves_eur": 0.0} for s in ("nl04", "nl12")]
+        reg = [{"segment": s, "view": "net", "region": g, "premium_next12_eur": 50.0, "premium_last12_eur": 0.0,
+                "fp_existing_eur": 0.0, "fp_future_eur": 0.0, "reserves_eur": 0.0} for s in ("nl04", "nl12") for g in ("A", "B")]
+        nl = PRM["nonlife"]
+        r = prem_res(inp_of(prem_res_volumes=vol, prem_res_regions=reg), "net", nl["segments"], nl["segment_corr"], 3.0,
+                     nl["geo_div_weights"], nl["geo_div_one"])
+        d = r["detail"].set_index("segment")
+        self.assertAlmostEqual(d.loc["nl04", "geo_div"], 0.5)        # (50^2 + 50^2) / 100^2
+        self.assertAlmostEqual(d.loc["nl04", "volume"], 100 * (0.75 + 0.25 * 0.5))
+        self.assertEqual(d.loc["nl12", "geo_div"], 1.0)              # DR Annex III(5)
+        self.assertEqual(d.loc["nl04", "regions_differ"], "")
+
+    def test_geo_div_given_wins(self):
+        vol = [{"segment": "nl04", "view": "net", "premium_next12_eur": 100.0, "premium_last12_eur": 0.0, "fp_existing_eur": 0.0,
+                "fp_future_eur": 0.0, "reserves_eur": 0.0, "geo_div": 0.8}]
+        nl = PRM["nonlife"]
+        r = prem_res(inp_of(prem_res_volumes=vol), "net", nl["segments"], nl["segment_corr"], 3.0, nl["geo_div_weights"])
+        self.assertAlmostEqual(r["scr"], 3 * 0.08 * 100 * (0.75 + 0.25 * 0.8))
 
     def test_prem_res_two_segments(self):
         rows = [{"segment": s, "view": "net", "premium_next12_eur": 100.0, "premium_last12_eur": 0.0, "fp_existing_eur": 0.0,

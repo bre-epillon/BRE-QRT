@@ -51,7 +51,10 @@ def type1(inp, p, rm_total: float) -> dict:
         expo = float(r["exposure_eur"]) if pd.notna(r.get("exposure_eur")) else 0.0
         coll = float(r["collateral_eur"]) if pd.notna(r.get("collateral_eur")) else 0.0
         F = float(r["collateral_factor"]) if pd.notna(r.get("collateral_factor")) else 1.0
-        lgd = max(rule["rate"] * (expo + rec + rule["rm_weight"] * rm - F * coll), 0.0)
+        if rule.get("collateral_in_rate", True):
+            lgd = max(rule["rate"] * (expo + rec + rule["rm_weight"] * rm - F * coll), 0.0)
+        else:  # DR Art 192(2): the collateral is deducted after the loss rate
+            lgd = max(rule["rate"] * (expo + rec + rule["rm_weight"] * rm) - F * coll, 0.0)
         pdv, pd_src = pd_of(r, dp)
         group = r["group"] if pd.notna(r.get("group")) else r["counterparty_id"]
         rows.append({"counterparty_id": r["counterparty_id"], "name": r.get("name"), "group": str(group), "kind": kind,

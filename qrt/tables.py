@@ -110,8 +110,10 @@ TABLES: tuple[Table, ...] = (
         Col("currency", "str", True, "ISO currency"),
         Col("t_years", "float", True, "time from the reporting date, years (mid-period convention as in the TP tool)"),
         Col("lob", "str", False, "line of business / segment (information)"),
-        Col("bel_gross_eur", "float", True, "best-estimate cash flow, gross of retro, EUR, positive = outflow"),
-        Col("recoverables_eur", "float", True, "retro recoverable cash flow, EUR, positive = inflow"),
+        Col("bel_gross_eur", "float", False, "best-estimate cash flow, gross of retro, EUR, positive = outflow"),
+        Col("recoverables_eur", "float", False, "retro recoverable cash flow, EUR, positive = inflow"),
+        Col("bel_net_eur", "float", False, "net cash flow (gross - recoverables) when only the net is known; "
+            "each row has bel_net_eur or both bel_gross_eur and recoverables_eur"),
         SRC), "undiscounted best-estimate cash flows by currency, from the TP tool", ("mkt",), "Actuarial (TP tool)"),
     Table("currency_exposure", ("currency",), (
         Col("currency", "str", True, "ISO currency"),
@@ -149,10 +151,23 @@ TABLES: tuple[Table, ...] = (
         Col("fp_existing_eur", "float", True, "FP_existing: premiums to be earned after 12 months, existing contracts"),
         Col("fp_future_eur", "float", True, "FP_future: premiums to be earned, contracts in the next 12 months"),
         Col("reserves_eur", "float", True, "best estimate of claims outstanding, in the view"),
-        Col("geo_div", "float", False, "geographical diversification factor DIV (0-1]; empty = 1"),
+        Col("geo_div", "float", False, "geographical diversification factor DIV, when given directly; empty = computed "
+            "from prem_res_regions, else 1 (always 1 for the segments of DR Annex III(5))"),
         Col("np_factor", "float", False, "adjustment for non-proportional retro on sigma_prem; empty = 1"),
         SRC), "volume measures by segment (non-life and NSLT health premium & reserve risk)", ("nl", "health"),
         "Actuarial (TP tool), Finance"),
+    Table("prem_res_regions", ("segment", "view", "region"), (
+        Col("segment", "str", True, "Solvency II segment", NL_SEGMENTS + HEALTH_SEGMENTS),
+        Col("view", "str", True, "gross / net", VIEWS),
+        Col("region", "str", True, "geographical region of DR Annex III"),
+        Col("premium_next12_eur", "float", True, "P of the region"),
+        Col("premium_last12_eur", "float", True, "P_last of the region"),
+        Col("fp_existing_eur", "float", True, "FP_existing of the region"),
+        Col("fp_future_eur", "float", True, "FP_future of the region"),
+        Col("reserves_eur", "float", True, "best estimate of claims outstanding of the region"),
+        SRC), "volume measures by region: the engine computes each segment's geographical diversification factor DIV "
+        "from them (DR Art 116(5), Annex III); they add up to prem_res_volumes", ("nl", "health"),
+        "Actuarial (TP tool, regional split)"),
     Table("uw_scenarios", ("module", "submodule", "view"), (
         Col("module", "str", True, "module", tuple(SCENARIO_SUBMODULES)),
         Col("submodule", "str", True, "scenario: see SCENARIO_SUBMODULES"),
@@ -212,6 +227,8 @@ PERIOD_FIELDS = {
     "rfr_basis": "no_va | with_va: which EIOPA curve rfr.csv holds",
     "params": "regulatory parameter set (qrt/params/<id>.json), default sf_2015_35",
     "modules": "{mkt, def, life, health, nl}: true = in scope; false = declared not applicable (0)",
+    "ir_asset_valuation": "z_spread (default): bonds revalued with a constant spread over the curve, priced to their "
+                          "market value | rfr: cash flows discounted at the risk-free curve only (as the second floor)",
     "prepared_by": "who prepared inputs/",
     "prepared_on": "when",
     "notes": "free text",

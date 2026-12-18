@@ -4,6 +4,6 @@ The contract (inputs, outputs, definitions, checks) is CONTRACT.md; the machine-
 schema/qrt_contract_v<CONTRACT_VERSION>.json, generated from the code (tools/make_schema.py).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 CONTRACT = "bre-qrt"
-CONTRACT_VERSION = "0.1"
+CONTRACT_VERSION = "0.2"

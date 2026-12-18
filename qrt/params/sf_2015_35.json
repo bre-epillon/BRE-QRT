@@ -43,6 +43,8 @@
     "up":   [0.70, 0.70, 0.64, 0.59, 0.55, 0.52, 0.49, 0.47, 0.44, 0.42, 0.39, 0.37, 0.35, 0.34, 0.33, 0.31, 0.30, 0.29, 0.27, 0.26, 0.20],
     "down": [0.75, 0.65, 0.56, 0.50, 0.46, 0.42, 0.39, 0.36, 0.33, 0.31, 0.30, 0.29, 0.28, 0.28, 0.27, 0.28, 0.28, 0.28, 0.29, 0.29, 0.20],
     "up_min_absolute": 0.01,
+    "round_shocked_rates": 5,
+    "round_shocked_rates_doc": "decimals of the shocked spot rates, as EIOPA publishes its curves and as the second floor computes them; null = not rounded",
     "down_not_below_zero_rule": "no decrease where the rate is negative",
     "note": "below 1 year the 1-year shock applies, above 90 years the 90-year shock; linear in between"
   },
@@ -124,12 +126,12 @@
     },
     "lgd": {
       "verify": true,
-      "reinsurer":        {"rate": 0.50, "rm_weight": 0.50},
-      "reinsurer_collateralised": {"rate": 0.90, "rm_weight": 0.50},
-      "derivative":       {"rate": 0.90, "rm_weight": 1.00},
-      "bank":             {"rate": 1.00, "rm_weight": 0.00},
-      "other":            {"rate": 1.00, "rm_weight": 0.00},
-      "formula": "LGD = max(rate * (exposure + recoverables + rm_weight * RM - F * collateral), 0)"
+      "reinsurer":        {"rate": 0.50, "rm_weight": 0.50, "collateral_in_rate": false},
+      "reinsurer_collateralised": {"rate": 0.90, "rm_weight": 0.50, "collateral_in_rate": true},
+      "derivative":       {"rate": 0.90, "rm_weight": 1.00, "collateral_in_rate": true},
+      "bank":             {"rate": 1.00, "rm_weight": 0.00, "collateral_in_rate": false},
+      "other":            {"rate": 1.00, "rm_weight": 0.00, "collateral_in_rate": false},
+      "formula": "DR Art 192: reinsurer LGD = max(50% (recoverables + 50% RM) - F collateral, 0); collateralised reinsurer (Art 192(2) second subparagraph) and derivatives LGD = max(90% (exposure + RM - F collateral), 0): collateral_in_rate says whether F collateral sits inside the rate"
     },
     "type1_bands": [[0.07, 3.0], [0.20, 5.0]],
     "type1_bands_doc": "SCR = 3 sigma if sigma <= 7% sum(LGD); 5 sigma if <= 20%; else sum(LGD)",
@@ -173,6 +175,8 @@
     ],
     "prem_res_multiplier": 3.0,
     "geo_div_weights": [0.75, 0.25],
+    "geo_div_one": ["nl06", "nl10", "nl11", "nl12"],
+    "geo_div_one_doc": "DR Annex III(5): DIV = 1 for credit and suretyship and the non-proportional reinsurance segments",
     "cat": {
       "source": "DR Art 119-135",
       "natcat_perils": ["windstorm", "earthquake", "flood", "hail", "subsidence"],
@@ -213,11 +217,13 @@
     "nslt_submodules": ["prem_res", "lapse"],
     "nslt_corr": [[1.0, 0.0], [0.0, 1.0]],
     "cat_submodules": ["mass_accident", "accident_concentration", "pandemic"],
+    "geo_div_one": ["h04"],
+    "geo_div_one_doc": "DR Annex III(5): DIV = 1 for segment 4 of Annex XIV (non-proportional health reinsurance)",
     "segments": {
       "h01": {"label": "Medical expense", "sigma_prem": 0.05, "sigma_res": 0.057},
       "h02": {"label": "Income protection", "sigma_prem": 0.085, "sigma_res": 0.14},
       "h03": {"label": "Workers' compensation", "sigma_prem": 0.096, "sigma_res": 0.11},
-      "h04": {"label": "Non-proportional health reinsurance", "sigma_prem": 0.17, "sigma_res": 0.20}
+      "h04": {"label": "Non-proportional health reinsurance", "sigma_prem": 0.17, "sigma_res": 0.17}
     },
     "segment_corr": [
       [1.0, 0.5, 0.5, 0.5],

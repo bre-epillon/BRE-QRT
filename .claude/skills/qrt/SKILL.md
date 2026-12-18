@@ -60,7 +60,13 @@ Where each table usually comes from (confirm with the user each quarter, names c
 | `liability_cashflows`, `prem_res_volumes`, `uw_scenarios` | the TP tool (Step 3) outputs; P and P_last from Finance |
 | `nl_cat` | the cat modelling / second floor's cat sheets, per peril after regional aggregation |
 | scalars: op volumes, own funds, LAC DT | Finance (P&L, S.02, S.23, tax) |
+| `prem_res_regions` | the TP tool's regional split; or the second floor's `CM20` / `CM19 Geo diversification` sheets (16-qrs) |
 | `second_floor` | the second floor's output workbook: map its lines to our nodes (`qrt contract` lists them); their *Undiversified / Diversified* lines are our `undiversified_*` and module values |
+
+To reproduce a second-floor run, build the inputs from its own input tables (the `IT ...` sheets of the 16-qrs
+workbook echo exactly what it computed from) and set `ir_asset_valuation` to `rfr` in period.json:
+`qrt-data/periods/2026Q3/prepare/build_inputs.py` is the worked example (every cell it reads is named in the
+rows' `source`, and it asserts each rebuilt table against the second floor's own totals).
 
 ## Explaining a difference with the second floor
 

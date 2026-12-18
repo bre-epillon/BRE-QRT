@@ -20,7 +20,29 @@ def _num(v, default=0.0) -> float:
     return default if v is None or pd.isna(v) else float(v)
 
 
-def prem_res(inp, view: str, seg_params: dict, seg_corr, mult: float, geo_w) -> dict:
+COMPONENTS = ("premium_next12_eur", "premium_last12_eur", "fp_existing_eur", "fp_future_eur", "reserves_eur")
+
+
+def geo_div(inp, view: str, code: str, given, div_one) -> tuple[float, str, dict]:
+    """Geographical diversification factor of a segment (DR Art 116(5), Annex III) and how it was set."""
+    if code in div_one:
+        return 1.0, "1 by DR Annex III(5)", {}
+    if given is not None and not pd.isna(given):
+        return float(given), "input", {}
+    reg = inp.table("prem_res_regions")
+    reg = reg[(reg["segment"] == code) & (reg["view"] == view)]
+    if not len(reg):
+        return 1.0, "1 (no regional split)", {}
+    v = (reg[["premium_next12_eur", "premium_last12_eur"]].astype(float).max(axis=1)
+         + reg["fp_existing_eur"].astype(float) + reg["fp_future_eur"].astype(float) + reg["reserves_eur"].astype(float))
+    tot = float(v.sum())
+    sums = {c: float(reg[c].astype(float).sum()) for c in COMPONENTS}
+    if tot == 0:
+        return 1.0, "1 (regional volumes add up to 0)", sums
+    return float((v ** 2).sum()) / tot ** 2, f"computed from {len(reg)} regions", sums
+
+
+def prem_res(inp, view: str, seg_params: dict, seg_corr, mult: float, geo_w, div_one=()) -> dict:
     vol = inp.table("prem_res_volumes")
     vol = vol[(vol["view"] == view) & vol["segment"].isin(list(seg_params))]
     codes = list(seg_params)
@@ -41,11 +63,13 @@ def prem_res(inp, view: str, seg_params: dict, seg_corr, mult: float, geo_w) -> 
         sr = seg_params[code]["sigma_res"]
         tot = vprem + vres
         sigma = math.sqrt(sp * sp * vprem * vprem + sp * sr * vprem * vres + sr * sr * vres * vres) / tot if tot > 0 else 0.0
-        div = _num(r.get("geo_div"), 1.0)
+        div, div_src, sums = geo_div(inp, view, code, r.get("geo_div"), div_one)
+        off = [c for c in COMPONENTS if sums and abs(sums[c] - _num(r[c])) > 1.0]
         V = tot * (geo_w[0] + geo_w[1] * div)
         sv[i] = sigma * V
         rows.append({"segment": code, "label": seg_params[code]["label"], "view": view, "v_prem": vprem, "v_res": vres,
-                     "sigma_prem": sp, "sigma_res": sr, "sigma": sigma, "geo_div": div, "volume": V,
+                     "sigma_prem": sp, "sigma_res": sr, "sigma": sigma, "geo_div": div, "geo_div_source": div_src,
+                     "regions_differ": ", ".join(off), "volume": V,
                      "sigma_x_volume": sigma * V, "standalone_scr": mult * sigma * V})
     det = pd.DataFrame(rows)
     vtot = float(det["volume"].sum()) if len(det) else 0.0
@@ -94,7 +118,8 @@ def cat(inp, view: str, p) -> dict:
 
 def nonlife(inp, p, view: str) -> dict:
     nl = p["nonlife"]
-    pr = prem_res(inp, view, nl["segments"], nl["segment_corr"], nl["prem_res_multiplier"], nl["geo_div_weights"])
+    pr = prem_res(inp, view, nl["segments"], nl["segment_corr"], nl["prem_res_multiplier"], nl["geo_div_weights"],
+                  nl.get("geo_div_one", ()))
     sc = scenario(inp, "nl", view)
     lapse = pos(sc["values"].get("lapse", 0.0))
     ct = cat(inp, view, p)
@@ -131,7 +156,7 @@ def health(inp, p, view: str) -> dict:
     slt = aggregate(slt_vals, matrix(hp["slt_corr"]))
 
     pr = prem_res(inp, view, hp["segments"], hp["segment_corr"], p["nonlife"]["prem_res_multiplier"],
-                  p["nonlife"]["geo_div_weights"])
+                  p["nonlife"]["geo_div_weights"], hp.get("geo_div_one", ()))
     ns = scenario(inp, "health_nslt", view)
     nslt_lapse = pos(ns["values"].get("lapse", 0.0))
     nslt = aggregate([pr["scr"], nslt_lapse], hp["nslt_corr"])

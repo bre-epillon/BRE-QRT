@@ -308,4 +308,19 @@ def validate(inp: Inputs, infos: dict) -> list[dict]:
         off = [f"{n}: tables {x:,.2f} vs control {y:,.2f}" for n, x, y in ctl if abs(x - y) > max(1.0, 1e-6 * abs(y))]
         out.append(check("warn", "I13_control_totals", not off,
                          "tables add up to the control totals: " + ", ".join(n for n, *_ in ctl) if not off else "; ".join(off)))
+    lc = inp.table("liability_cashflows")
+    if len(lc):
+        net, g, r = lc["bel_net_eur"].notna(), lc["bel_gross_eur"].notna(), lc["recoverables_eur"].notna()
+        none_ = int((~net & ~(g & r)).sum())
+        both = net & g & r
+        clash = int((both & ((lc["bel_gross_eur"] - lc["recoverables_eur"] - lc["bel_net_eur"]).abs() > 0.01)).sum())
+        out.append(check("fail", "I14_liability_flows", not none_ and not clash,
+                         "every liability cash flow has its net (bel_net_eur, or bel_gross_eur and recoverables_eur)"
+                         if not none_ and not clash else
+                         f"{none_} row(s) with neither bel_net_eur nor both bel_gross_eur and recoverables_eur; "
+                         f"{clash} row(s) where bel_net_eur differs from bel_gross_eur - recoverables_eur"))
+    how = inp.meta.get("ir_asset_valuation") or "z_spread"
+    out.append(check("fail", "I15_ir_asset_valuation", how in ("z_spread", "rfr"),
+                     f"interest rate risk values assets with cash flows by {how}"
+                     + ("" if how in ("z_spread", "rfr") else ": period.json ir_asset_valuation must be z_spread or rfr")))
     return out

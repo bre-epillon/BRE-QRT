@@ -123,6 +123,7 @@ def compute(inp, p: dict | None = None) -> Result:
                 missing.append(f"mkt.{k}")
             t.add(f"mkt.{k}", "mkt", v, v, missing=miss)
         facts["interest"] = {"direction": mk["sub"]["interest"]["direction"], "A": mk["A"],
+                             "asset_valuation": inp.meta.get("ir_asset_valuation") or "z_spread",
                              "loss_up": mk["sub"]["interest"]["loss_up"], "loss_down": mk["sub"]["interest"]["loss_down"]}
         facts["equity"] = {"symmetric_adjustment": mk["sub"]["equity"]["sa"], "type1": mk["sub"]["equity"]["type1"],
                            "type2": mk["sub"]["equity"]["type2"]}
@@ -346,7 +347,7 @@ def result_checks(inp, p, res: Result, mk, df, uw, missing) -> list[dict]:
                          f"{len(nd)} bonds without duration or cash flows (maturity used, or the floor): " + ", ".join(map(str, nd[:10]))))
         bel = inp.scalar("check_bel_gross_eur")
         det = mk["sub"]["interest"]["detail"]
-        if bel is not None and len(det) and "bel_gross" in det:
+        if bel is not None and len(det) and "bel_gross" in det and det["bel_gross"].notna().any():
             pvg = float(det["bel_gross"].fillna(0).sum())
             ok = abs(pvg - bel) <= 0.01 * abs(bel)
             out.append(check("warn", "R08_bel_from_cashflows", ok,
@@ -371,4 +372,28 @@ def result_checks(inp, p, res: Result, mk, df, uw, missing) -> list[dict]:
     if of.get("tier1_share_of_scr") is not None:
         ok = of["tier1_share_of_scr"] >= p["own_funds"]["tier1_min_share_of_scr"]
         out.append(check("warn", "R13_tier1_share", ok, f"tier 1 is {of['tier1_share_of_scr']:.0%} of the SCR (minimum 50%)"))
+    if df:
+        d1 = df["sub"]["type1"]["detail"]
+        given = d1[d1["rm_source"] == "input"] if len(d1) else d1
+        if len(given):
+            g, ours = float(given["rm"].sum()), float(res.node("memo.uw")["gross"] - res.node("memo.uw")["net"])
+            ok = abs(g - ours) <= max(1.0, 1e-3 * abs(ours))
+            out.append(check("warn", "R14_rm_given_vs_computed", ok,
+                             f"risk-mitigating effect given per counterparty {g:,.2f} vs underwriting modules gross minus net {ours:,.2f}"
+                             + ("" if ok else f" ({g - ours:+,.2f}): type 1 uses the given figures"), given=g, computed=ours))
+    geo = []
+    for v in uw:
+        prs = []
+        if uw[v]["nl"]:
+            prs.append(uw[v]["nl"]["sub"]["prem_res"])
+        if uw[v]["health"]:
+            prs.append(uw[v]["health"]["sub"]["nslt"]["sub"]["prem_res"])
+        for pr in prs:
+            d = pr["detail"]
+            for _, r in d.iterrows() if len(d) else []:
+                if r["geo_div"] > 1 + 1e-12:
+                    geo.append(f"{r['segment']} {v}: DIV {r['geo_div']:.4f} > 1 (negative regional volumes)")
+                if r.get("regions_differ"):
+                    geo.append(f"{r['segment']} {v}: regions do not add up to the segment ({r['regions_differ']})")
+    out.append(check("warn", "R15_geo_diversification", not geo, "every DIV within (0, 1], regions add up to their segments" if not geo else "; ".join(geo), issues=geo))
     return out

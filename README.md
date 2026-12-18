@@ -17,8 +17,8 @@ The contract (inputs, outputs, definitions, checks, open points) is **[CONTRACT.
 **Code only, no data.** Inputs, runs and second-floor figures live in the data folder (`QRT_DATA`); `.gitignore`
 refuses CSV, Excel, JSON (outside the schema, templates and parameter sets) and the local config.
 
-> **Status v0.1**: the regulatory parameters are transcribed and not yet verified by a second person; every run
-> warns until they are (CONTRACT.md §10).
+> **Status v0.2**: reproduces the second floor's Q3 2026 baseline node by node (CONTRACT.md §10.9). The regulatory
+> parameters are not yet verified by a second person; every run warns until they are (CONTRACT.md §10).
 
 ## Setup (once per laptop)
 

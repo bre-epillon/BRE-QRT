@@ -80,8 +80,24 @@ def asset_flows(inp) -> dict[str, tuple]:
 # ------------------------------------------------------------------ interest
 
 
+def net_flows(lc: pd.DataFrame) -> pd.Series:
+    """Net liability cash flow of each row: bel_net_eur when given, else bel_gross_eur - recoverables_eur."""
+    gross = lc["bel_gross_eur"].astype(float) - lc["recoverables_eur"].astype(float)
+    return lc["bel_net_eur"].astype(float).where(lc["bel_net_eur"].notna(), gross) if "bel_net_eur" in lc else gross
+
+
+IR_VALUATIONS = ("z_spread", "rfr")
+
+
 def interest(inp, p) -> dict:
+    """Fall in own funds under the up and down curves (DR Art 165-167).
+
+    Bonds with cash flows: valuation "z_spread" (default) prices them with a constant spread over the curve fitted to
+    the market value; "rfr" (period.json ir_asset_valuation, as the second floor) discounts the cash flows at the
+    risk-free curve only and takes the change of that value. Liabilities: net best-estimate cash flows by currency.
+    """
     sh = p["interest"]
+    how_assets = inp.meta.get("ir_asset_valuation") or "z_spread"
     cv = curves(inp)
     a = inp.table("assets")
     flows = asset_flows(inp)
@@ -98,7 +114,12 @@ def interest(inp, p) -> dict:
             rows.append(rec)
             continue
         cu, cd = c.shocked(sh, "up"), c.shocked(sh, "down")
-        if row["asset_id"] in flows:
+        if row["asset_id"] in flows and how_assets == "rfr":
+            t, cf, how = flows[row["asset_id"]]
+            b = pv(t, cf, c.rate(t))
+            rec.update(method=how + "_rfr", base=b, modified_duration=effective_duration(t, cf, c.rate(t), 0.0),
+                       up=pv(t, cf, cu.rate(t)), down=pv(t, cf, cd.rate(t)), market_value=mv)
+        elif row["asset_id"] in flows:
             t, cf, how = flows[row["asset_id"]]
             z = z_spread(t, cf, c.rate(t), mv)
             if z is not None:
@@ -131,14 +152,16 @@ def interest(inp, p) -> dict:
         c = cv.get(ccy)
         if c is None:
             continue
-        g = g.groupby("t_years", as_index=False)[["bel_gross_eur", "recoverables_eur"]].sum()
+        g = g.assign(net=net_flows(g))
+        has_gross = bool(g["bel_gross_eur"].notna().any())
+        g = g.groupby("t_years", as_index=False)[["bel_gross_eur", "recoverables_eur", "net"]].sum(min_count=1)
         t = g["t_years"].to_numpy(float)
-        net = (g["bel_gross_eur"] - g["recoverables_eur"]).to_numpy(float)
+        net = g["net"].fillna(0.0).to_numpy(float)
         base, up, down = pv(t, net, c.rate(t)), pv(t, net, c.shocked(sh, "up").rate(t)), pv(t, net, c.shocked(sh, "down").rate(t))
         rows.append({"item": f"BEL net {ccy}", "book": "liability", "currency": ccy, "method": "cashflows", "base": base,
                      "up": up, "down": down, "z_spread": np.nan, "modified_duration": np.nan,
-                     "bel_gross": pv(t, g["bel_gross_eur"].to_numpy(float), c.rate(t)),
-                     "recoverables": pv(t, g["recoverables_eur"].to_numpy(float), c.rate(t))})
+                     "bel_gross": pv(t, g["bel_gross_eur"].fillna(0.0).to_numpy(float), c.rate(t)) if has_gross else np.nan,
+                     "recoverables": pv(t, g["recoverables_eur"].fillna(0.0).to_numpy(float), c.rate(t)) if has_gross else np.nan})
         l_up += up - base
         l_down += down - base
     loss_up = l_up - d_up        # fall in own funds = rise in liabilities - rise in assets

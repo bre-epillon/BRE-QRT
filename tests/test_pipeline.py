@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from qrt import config, inputs as I, synthetic
+from qrt import CONTRACT_VERSION, config, inputs as I, synthetic
 from qrt.cli import main
 from qrt.engine import compute
 from qrt.run import run, verify
@@ -40,7 +40,7 @@ class TestPipeline(unittest.TestCase):
             self.assertTrue((d / f).is_file(), f)
         self.assertTrue((self.per.latest / "dashboard.html").is_file())
         man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(man["contract_version"], "0.1")
+        self.assertEqual(man["contract_version"], CONTRACT_VERSION)
         self.assertEqual({f["file"] for f in man["inputs"]} >= {"period.json", "assets.csv", "second_floor.csv"}, True)
         self.assertEqual(len(man["params"]["sha256"]), 64)
 

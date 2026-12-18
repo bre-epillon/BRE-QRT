@@ -1,8 +1,8 @@
-# BRE-QRT contract: v0.1 draft
+# BRE-QRT contract: v0.2 draft
 
 Status: **draft**, 18 December 2026. The engine follows the Solvency II standard formula; its regulatory
 parameters (`qrt/params/sf_2015_35.json`) are transcribed and **not yet verified by a second person** (check R01
-warns on every run until they are). The machine-readable form of this contract is `schema/qrt_contract_v0.1.json`,
+warns on every run until they are). The machine-readable form of this contract is `schema/qrt_contract_v0.2.json`,
 generated from the code (`python tools/make_schema.py`); a test fails if the two disagree.
 
 ## 1. What this is
@@ -48,7 +48,9 @@ positive = a fall in basic own funds. Unknown is empty, never 0. A true zero is 
 
 `period`, `as_at`, `entity`, `reporting_currency` (EUR), `rfr_basis` (`no_va` | `with_va`: which EIOPA curve
 `rfr.csv` holds), `params` (parameter set, default `sf_2015_35`), `modules` (`mkt`, `def`, `life`, `health`, `nl`:
-`false` declares a module not applicable, counted 0), `prepared_by`, `prepared_on`, `notes`.
+`false` declares a module not applicable, counted 0), `ir_asset_valuation` (`z_spread`, the default: bonds priced
+with a constant spread over the curve fitted to their market value; `rfr`: their cash flows discounted at the
+risk-free curve only, as the second floor does), `prepared_by`, `prepared_on`, `notes`.
 
 ### Tables (`inputs/<name>.csv`; empty templates in `templates/`; `qrt contract` prints every column)
 
@@ -58,11 +60,12 @@ positive = a fall in basic own funds. Unknown is empty, never 0. A true zero is 
 | `assets` | asset_id | Finance | market, default | investment list after look-through (S.06.02 basis): class, currency, SII value, nominal, coupon, maturity, duration, rating / CQS, EEA government flag, exemption overrides, issuer group |
 | `asset_cashflows` | asset_id, t_years | Finance | interest | optional: coupon + redemption flows; without them a bond's flows are projected from its terms |
 | `rfr` | currency, maturity | EIOPA | interest | basic risk-free spot rates, maturities 1-150 |
-| `liability_cashflows` | currency, t_years, lob | TP tool | interest | undiscounted BEL cash flows gross and recoverables, by currency |
+| `liability_cashflows` | currency, t_years, lob | TP tool | interest | undiscounted BEL cash flows by currency: gross and recoverables, or the net alone (`bel_net_eur`) |
 | `currency_exposure` | currency | Finance | currency | SII assets and liabilities by currency (FRBS) |
 | `counterparties` | counterparty_id | Finance, retro | default type 1 | retrocessionaires (recoverables, collateral, RM), banks (cash), derivatives; rating / CQS / PD rule; single-name group |
 | `receivables` | receivable_id | credit control | default type 2 | receivables with kind and whether due more than 3 months (aging report) |
-| `prem_res_volumes` | segment, view | TP tool, Finance | NL, NSLT health | P, P_last, FP_existing, FP_future, claims BEL by Solvency II segment (`nl01`-`nl12`, `h01`-`h04`), gross and net; DIV and NP factor |
+| `prem_res_volumes` | segment, view | TP tool, Finance | NL, NSLT health | P, P_last, FP_existing, FP_future, claims BEL by Solvency II segment (`nl01`-`nl12`, `h01`-`h04`), gross and net; NP factor; DIV when given directly |
+| `prem_res_regions` | segment, view, region | TP tool | NL, NSLT health | the same volumes by DR Annex III region: the engine computes each segment's DIV from them |
 | `uw_scenarios` | module, submodule, view | TP tool | NL lapse, life, SLT health, NSLT lapse, health cat | loss in own funds under each scenario, gross and net |
 | `nl_cat` | group, peril, view | cat modelling, UW | NL cat | requirement per peril after its regional aggregation, gross and net |
 | `second_floor` | node, view | second floor | reconciliation | the second floor's figure for any node of §4 |
@@ -81,13 +84,13 @@ Every regulatory figure comes from the parameter set; the code holds none.
 
 | Module | Computed by the engine | Taken as input |
 |---|---|---|
-| Market: interest | revaluation of every bond and of the net BEL under the up and down curves (Art 166-167, min +1 pt up, no decrease of negative rates); bonds priced with a constant z-spread fitted to their market value; risk margin unchanged | curves, flows (or terms, or a duration) |
+| Market: interest | revaluation of every bond and of the net BEL under the up and down curves (Art 166-167, min +1 pt up, no decrease of negative rates; shocked rates rounded to 5 decimals half-up, as EIOPA and the second floor); bonds priced with a constant z-spread fitted to their market value, or at the risk-free curve (`ir_asset_valuation`); risk margin unchanged | curves, flows (or terms, or a duration) |
 | Market: equity | type 1 / type 2 / strategic / qualifying infrastructure shocks with the symmetric adjustment; type 2 and infrastructure add up, 0.75 with type 1 | the asset class after look-through |
 | Market: property, spread, currency, concentration | 25%; Art 176 / 180 bands by CQS and modified duration (floor 1); ±25% per currency (pegged factor where set), sum of the larger loss; excess over the CQS threshold × g by single name, √Σ² | classes, exemptions (EEA governments by default) |
 | Market aggregation | correlation with A = 0 when the up shock binds, 0.5 when the down shock binds | |
-| Default type 1 | LGD per counterparty (retro 50% × (recoverables + 50% RM − F × collateral), banks and others 100%, derivatives 90%), single names, PD by CQS or rule, V_inter + V_intra, 3σ / 5σ / ΣLGD bands | RM per counterparty when known |
+| Default type 1 | LGD per counterparty (Art 192: retro 50% × (recoverables + 50% RM) − F × collateral; collateralised retro (Art 192(2)) 90% × (recoverables + 50% RM − F × collateral); derivatives 90% × (exposure + RM − F × collateral); banks and others 100%), single names, PD by CQS or rule, V_inter + V_intra, 3σ / 5σ / ΣLGD bands | RM per counterparty when known |
 | Default type 2 | 90% of receivables from intermediaries due > 3 months, 15% of the rest | |
-| Non-life | premium & reserve risk 3 σ V with the segment and geographic factors; module aggregation | lapse loss; cat per peril |
+| Non-life | premium & reserve risk 3 σ V with the segment and geographic factors: DIV = Σ V_r² / (Σ V_r)² over the regions (Art 116(5)), 1 for segments 6, 10, 11, 12 and health segment 4 (Annex III(5)); module aggregation | lapse loss; cat per peril; regional volumes |
 | NL cat | nat cat √Σ perils², man-made √Σ², other √((g1+g2)² + g3² + g4² + g5²), total √((nat + NP property)² + man-made² + other²) | each peril's requirement |
 | Life, SLT health | lapse = max(up, down, mass); correlation matrices | each scenario's loss |
 | Health | NSLT premium & reserve as non-life with the health segments; NSLT √(P&R² + lapse²); cat √(MA² + AC² + P²); module aggregation | scenario losses |
@@ -142,13 +145,17 @@ Inputs (a fail stops the run before any calculation):
 | I11 symmetric adjustment | fail | given when equities are held, within ±10% |
 | I12 cash vs banks | warn | cash at bank in `assets` = bank exposures in `counterparties` |
 | I13 control totals | warn | investments, recoverables add up to the S.02 controls |
+| I14 liability flows | fail | every liability cash flow has its net: `bel_net_eur`, or `bel_gross_eur` and `recoverables_eur` (which agree when all three are given) |
+| I15 asset valuation | fail | `ir_asset_valuation` is `z_spread` or `rfr` |
 
 Results: R01 parameters verified (warn); R02 parameter set applies to the as-at date (fail); R03 correlation
 matrices symmetric, unit diagonal, PSD (fail); R04 sub-modules in scope without input, counted 0 (warn); R05 no
 aggregate above its parts (warn); R06 bonds approximated or not revalued in interest (warn); R07 bonds without a
 duration in spread (warn); R08 discounted BEL flows vs the S.02 BEL (warn, 1%); R09 negative volumes set to 0
 (warn); R10 negative receivables (warn); R11 SCR = BSCR + Op + adjustments (fail); R12 own funds vs reported
-(warn); R13 tier 1 at least 50% of SCR (warn).
+(warn); R13 tier 1 at least 50% of SCR (warn); R14 RM given per counterparty vs gross minus net of the underwriting
+modules (warn, 0.1%); R15 a DIV above 1 (negative regional volumes) or regions that do not add up to their segment
+(warn).
 
 A run's status is the worst check; it is `warn` too when the second floor differs. Exit codes 0 / 2 / 1.
 
@@ -194,8 +201,10 @@ Runs record the contract and tool versions and the code commit.
 2. **Solvency II review.** The amended Delegated Regulation is expected to apply from 30 January 2027 (to confirm):
    new interest-rate shocks among other changes. `sf_2015_35` stops at 29 January 2027 (R02 fails after), so a new
    set, and the new interest formula, are needed before the Q1 2027 close.
-3. **RM of retro.** Confirm with the second floor that RM is the diversified underwriting modules gross minus net
-   and that allocation by recoverables matches theirs.
+3. **RM of retro.** The second floor takes RM per counterparty as an input (Q3 2026: the internal tool's figure,
+   allocated by recoverables). The internal tool caps gross nat cat at 90m where the standard aggregation gives more
+   (Q3 2026: 93.2m), so its RM is lower than the engine's (R14). Decide which is right and feed the second floor
+   accordingly.
 4. **Interest rate inputs.** The Finance investment list has no coupon column: get coupons or cash flows (custodian)
    or durations, otherwise bonds are approximated (R06). Liability cash flows by currency from the TP tool.
 5. **Not computed yet** (inputs instead): nat cat regional aggregation and factors, man-made and other cat
@@ -207,3 +216,10 @@ Runs record the contract and tool versions and the code commit.
    into the tool: FRBS currency exposure, aging report, OS retro recoveries, Finance working paper (investment list,
    S.02, own funds), EIOPA RFR and symmetric adjustment, the second floor's output workbook.
 8. The early Streamlit prototype `bre-epillon/QRT-dashboard` is superseded by this tool: to retire once agreed.
+9. **Q3 2026 reproduction** (`qrt-data/periods/2026Q3`, built by `prepare/build_inputs.py` from the second floor's
+   own input tables): every node of S.25.01, S.26 and S.27 matches the second floor's baseline run of 3 November 2026
+   to within 0.0001 EUR. Second-floor conventions found and adopted: asset interest flows are each bond's market value
+   at ceil(duration) years discounted at the risk-free curve (`ir_asset_valuation = rfr`); shocked rates rounded to 5
+   decimals half-up; currencies without an EIOPA curve take the USD curve; FP_future is 30% of the premiums of
+   contracts written in the next 12 months earned after them (to explain); negative regional volumes give a DIV above 1
+   (medical expense, net). The SF 2.10 run of the Solvency II review needs a new parameter set.
